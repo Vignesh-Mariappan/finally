@@ -81,14 +81,12 @@ Source code goes in `frontend/src/`. The Next.js project (TypeScript, Tailwind, 
 ```
 finally/
 ├── frontend/
-│   ├── src/                     # Next.js app source (to be built)
-│   └── 10x-frontend-reviewer/   # Claude Code plugin: auto code review hook
+│   └── src/                     # Next.js app source (to be built)
 ├── backend/                     # FastAPI uv project (market data complete)
 │   ├── app/market/              # Simulator, Massive client, price cache, SSE
 │   └── tests/                   # pytest suite
 ├── planning/                    # Project documentation and agent contracts
 ├── .claude/                     # Project agents, commands, and skills
-├── .claude-plugin/              # Plugin marketplace manifest
 ├── test/                        # Playwright E2E tests (planned)
 ├── db/                          # SQLite volume mount (planned)
 └── scripts/                     # Start/stop helpers (planned)
@@ -96,11 +94,7 @@ finally/
 
 ## Claude Code Tooling
 
-This repo ships a small plugin marketplace (`.claude-plugin/marketplace.json`) with one plugin:
-
-- **10x-frontend-reviewer** — a `Stop` hook that, after each Claude turn with uncommitted changes, runs a headless review of the diff against `planning/PLAN.md` and `CLAUDE.md` and writes the findings to `planning/REVIEW.md`.
-
-It also includes a `reviewer` agent (`.claude/agents/`) and a `/doc-review` command (`.claude/commands/`) for reviewing planning documents.
+This repo includes a `reviewer` agent (`.claude/agents/`) and a `/doc-review` command (`.claude/commands/`) for reviewing planning documents.
 
 ## License
 
