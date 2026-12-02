@@ -23,19 +23,50 @@ Single Docker container serving everything on port 8000:
 - **AI**: LiteLLM → OpenRouter (Cerebras inference) with structured outputs
 - **Market data**: Built-in GBM simulator (default) or Massive API (optional)
 
+## Project Status
+
+| Component | Status |
+|---|---|
+| Market data (simulator, Massive client, price cache, SSE stream) | ✅ Complete — 73 tests passing ([summary](planning/MARKET_DATA_SUMMARY.md)) |
+| Backend API (portfolio, watchlist, chat, DB) | ⏳ Not started |
+| Frontend (Next.js) | 🚧 Scaffolding — `frontend/src/` created |
+| Docker image, start/stop scripts | ⏳ Not started |
+| E2E tests (Playwright) | ⏳ Not started |
+
+The full specification lives in [planning/PLAN.md](planning/PLAN.md).
+
 ## Quick Start
 
-```bash
-# Clone and configure
-cp .env.example .env
-# Add your OPENROUTER_API_KEY to .env
+> The Docker image is not built yet. Until it is, use the backend development commands below.
 
-# Run with Docker
+```bash
+# Configure
+# Create a .env file in the project root containing OPENROUTER_API_KEY=...
+
+# Run with Docker (once the Dockerfile exists)
 docker build -t finally .
 docker run -v finally-data:/app/db -p 8000:8000 --env-file .env finally
 
 # Open http://localhost:8000
 ```
+
+## Development
+
+### Backend
+
+```bash
+cd backend
+uv sync --extra dev          # Install dependencies, including test/lint tools
+uv run pytest                # Run the test suite
+uv run market_data_demo.py   # Live terminal demo of the price simulator
+uv run ruff check .          # Lint
+```
+
+See [backend/README.md](backend/README.md) and [backend/CLAUDE.md](backend/CLAUDE.md) for the market data API.
+
+### Frontend
+
+Source code goes in `frontend/src/`. The Next.js project (TypeScript, Tailwind, static export) is still to be scaffolded.
 
 ## Environment Variables
 
@@ -49,13 +80,27 @@ docker run -v finally-data:/app/db -p 8000:8000 --env-file .env finally
 
 ```
 finally/
-├── frontend/    # Next.js static export
-├── backend/     # FastAPI uv project
-├── planning/    # Project documentation and agent contracts
-├── test/        # Playwright E2E tests
-├── db/          # SQLite volume mount (runtime)
-└── scripts/     # Start/stop helpers
+├── frontend/
+│   ├── src/                     # Next.js app source (to be built)
+│   └── 10x-frontend-reviewer/   # Claude Code plugin: auto code review hook
+├── backend/                     # FastAPI uv project (market data complete)
+│   ├── app/market/              # Simulator, Massive client, price cache, SSE
+│   └── tests/                   # pytest suite
+├── planning/                    # Project documentation and agent contracts
+├── .claude/                     # Project agents, commands, and skills
+├── .claude-plugin/              # Plugin marketplace manifest
+├── test/                        # Playwright E2E tests (planned)
+├── db/                          # SQLite volume mount (planned)
+└── scripts/                     # Start/stop helpers (planned)
 ```
+
+## Claude Code Tooling
+
+This repo ships a small plugin marketplace (`.claude-plugin/marketplace.json`) with one plugin:
+
+- **10x-frontend-reviewer** — a `Stop` hook that, after each Claude turn with uncommitted changes, runs a headless review of the diff against `planning/PLAN.md` and `CLAUDE.md` and writes the findings to `planning/REVIEW.md`.
+
+It also includes a `reviewer` agent (`.claude/agents/`) and a `/doc-review` command (`.claude/commands/`) for reviewing planning documents.
 
 ## License
 

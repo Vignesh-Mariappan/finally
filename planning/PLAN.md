@@ -454,3 +454,48 @@ The container is designed to deploy to AWS App Runner, Render, or any container 
 - Portfolio visualization: heatmap renders with correct colors, P&L chart has data points
 - AI chat (mocked): send a message, receive a response, trade execution appears inline
 - SSE resilience: disconnect and verify reconnection
+
+---
+
+## 13. Review: Questions, Clarifications & Simplifications
+
+*Added by doc review (2026-11-24). Items are cross-checked against the completed market data code in `backend/app/market/`. Each item should be resolved (decided and folded into the relevant section above) or explicitly deferred before the dependent component is built.*
+
+### 13.1 Contradictions with the Built Market Data Layer
+
+1. **"Daily change %" has no data source.** §10 asks for a daily change % in the watchlist, but `PriceUpdate.change_percent` is tick-to-tick (vs. the previous ~500ms price), and neither the simulator nor the cache tracks a session open. **Decide:** (a) measure change vs. the price at backend start (or page load), and call it "session change" in the UI; or (b) add an `open_price` to the cache, set on first sighting of each ticker. Option (a) on the frontend needs no backend change.
+2. **The SSE event shape is different from what §6 describes.** §6 says "each SSE event contains ticker, price, …". The actual stream sends **one event per tick holding a map of all tickers**: `data: {"AAPL": {...}, "GOOGL": {...}}`. It only sends when the cache version changes, and it includes `change` and `change_percent`. Update §6 to document this exact payload, since it is the frontend contract.
+3. **The timestamp format is inconsistent.** SSE timestamps are Unix seconds (float), but every DB column is an ISO string. State which format each API returns (ISO is recommended for REST, Unix is fine for SSE) so the frontend doesn't need to guess.
+
+### 13.2 Unspecified Behavior (Needs a Decision)
+
+4. **What happens to a held position whose ticker is removed from the watchlist?** If removing the ticker also removes it from the market data source and cache, the position has no price, so the portfolio value and heatmap break. **Recommendation:** the set of priced tickers = watchlist ∪ held positions. Removing a ticker from the watchlist only stops tracking it if no position is held. Selling a position to zero stops tracking it only if it isn't on the watchlist. Put this rule in one place, e.g. a `sync_tracked_tickers()` helper.
+5. **Ticker validation.** The simulator accepts any string and gives an unknown ticker a random seed price of $50–300 (`random.uniform`). So `ZZZZ` or a typo becomes tradable, and its price **resets to a new random value on every restart**, which makes P&L jump. **Decide:** (a) allow any `^[A-Z]{1,5}$` ticker and accept this behavior; (b) restrict the simulator to a known universe, such as `SEED_PRICES` plus a curated list of about 50 tickers; or (c) store the last known price in the DB on restart. (b) is the simplest and the most predictable for the demo and the LLM.
+6. **Trade price when the cache has no price yet.** For example, a ticker was just added, or Massive mode hasn't completed its first poll. Specify that the trade is rejected with a 4xx and a clear message.
+7. **Trade validation rules aren't fully listed.** Spell them out: quantity > 0; is there a minimum or step for fractional shares (e.g., 0.0001)?; side ∈ {buy, sell}; ticker normalized to uppercase. When a sell brings quantity to ~0, delete the position row (use a float epsilon). Also, is `avg_cost` left unchanged on a sell? (It should be, under standard average-cost accounting.)
+8. **Atomicity of LLM multi-trade responses.** If the LLM returns 3 trades and #2 fails, do #1 and #3 still run? **Recommendation:** run them in order, independently, and report per-trade success or failure in `actions`. That's simpler than all-or-nothing and matches "the error is included in the chat response".
+9. **The LLM error feedback loop is vague.** "The error is included in the chat response so the LLM can inform the user" implies a second LLM call after execution. **Simplify:** skip the second call. Return the LLM's `message` plus a structured `actions` result list (with per-item errors), and let the frontend show failures inline. The LLM then sees those results in the conversation history on the next turn.
+10. **Chat history window.** "Recent conversation history" needs a number. **Recommendation:** the last 20 messages. Also say whether the stored `actions` JSON is passed back to the LLM, which is useful context.
+11. **`/api/portfolio` response shape.** Define the JSON now, because the frontend, the LLM context builder and the E2E tests all depend on it. For example: `{cash_balance, total_value, positions: [{ticker, quantity, avg_cost, current_price, market_value, unrealized_pnl, unrealized_pnl_pct}], total_unrealized_pnl}`. Do the same for `/api/watchlist`, `/api/portfolio/history`, `/api/chat` and the error format (e.g., `{"detail": "..."}`, FastAPI's default).
+12. **Portfolio snapshot retention.** One snapshot every 30s is about 2,900 rows per day, forever. That's fine for SQLite, but the P&L chart endpoint should probably limit or downsample the data (e.g., `?limit=`). Also: should a snapshot be recorded on startup, so the chart isn't empty for the first 30s?
+13. **Mock LLM behavior.** E2E tests depend on `LLM_MOCK=true`, but its responses aren't defined. Specify a small deterministic mapping, e.g., a message containing "buy" → `{"trades":[{"ticker":"AAPL","side":"buy","quantity":1}]}`, "add" → a watchlist add, anything else → a plain message. That makes the E2E chat scenario writable.
+14. **Header portfolio value "updating live".** Is it recomputed on the frontend from SSE prices × positions, or by polling `/api/portfolio`? **Recommendation:** compute it on the frontend from SSE and positions, and refetch the portfolio after every trade or chat action.
+
+### 13.3 Smaller Clarifications
+
+15. **The `users_profile` table** has no `user_id` column (its `id` acts as the user ID), which goes against the claim that "all tables include a `user_id` column". Fix the wording.
+16. **Env loading inside Docker.** `--env-file` already injects the variables, so the backend shouldn't also need to read `.env` from the project root (there is no project root in the container). Specify: env vars are the source of truth, with `python-dotenv` only as a fallback for local dev.
+17. **Massive poll interval** should be configurable through an env var (e.g., `MASSIVE_POLL_SECONDS`, default 15). §5 doesn't list it.
+18. **A missing `OPENROUTER_API_KEY`** while `LLM_MOCK=false` should not crash startup. The chat endpoint should return a clear error, so the rest of the app still works without a key.
+19. **Static serving and SPA routing.** With `output: 'export'` and a single page, mount `StaticFiles(html=True)` at `/` **after** the API routers so it can't shadow `/api/*`.
+20. **Code issue (not plan):** `stream.py` creates `router` at module level, and `create_stream_router()` adds routes to that shared object. Calling the factory twice (e.g., in tests) registers duplicate routes. Move `APIRouter(...)` inside the factory.
+
+### 13.4 Opportunities to Simplify
+
+- **Drop the `docker-compose.yml`** at the root. The start scripts already wrap `docker run`, so a second way to launch adds docs and maintenance for no gain. Keep the compose file only in `test/`.
+- **Drop the separate `start/stop_windows.ps1`** unless Windows students are a known audience. Alternatively, note that `docker run` works the same in PowerShell, and document the one-liner instead.
+- **Use one charting library.** Pick Lightweight Charts for the main chart and the P&L chart, and draw sparklines as plain inline SVG polylines, with no library. Building the treemap from a simple squarified algorithm (or Recharts `Treemap`) is the only other visual. Avoid pulling in both Recharts and Lightweight Charts.
+- **Skip the `watchlist` UUID `id`.** `(user_id, ticker)` is already unique and can be the primary key. The same applies to `positions`. This removes UUID generation and lookup indirection. Keep UUIDs only on the append-only tables (`trades`, `chat_messages`, `portfolio_snapshots`).
+- **Consider dropping the trade-time snapshot.** Take snapshots only from the 30s background loop, and skip the "immediately after each trade" rule. With a 30s cadence the chart still updates quickly, and it removes a cross-module dependency between trading and snapshots. (Minor; keep it if the trade-time snapshot is wanted for the demo.)
+- **The frontend unit test scope** in §12 is broad for a capstone. Focus on pure logic (P&L math, the flash-trigger hook, SSE parsing) and leave rendering to the Playwright E2E tests.
+- **Explicitly out of scope (state it, so agents don't build it):** auth, multiple users, limit orders, trade history UI, chat streaming, DB migrations beyond create-if-missing, and resetting the portfolio. Or decide whether a "reset portfolio" button is wanted, since it's very handy for demos.
