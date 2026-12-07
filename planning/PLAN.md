@@ -128,6 +128,10 @@ OPENROUTER_API_KEY=your-openrouter-api-key-here
 # If not set, the built-in market simulator is used (recommended for most users)
 MASSIVE_API_KEY=
 
+# Optional: Massive poll interval in seconds (default 15, minimum 1)
+# Starter: 15, Developer: 5-15, Advanced: 2-5. Basic (free) keys switch to hourly end-of-day closes.
+MASSIVE_POLL_SECONDS=15
+
 # Optional: Set to "true" for deterministic mock LLM responses (testing)
 LLM_MOCK=false
 ```
@@ -152,22 +156,25 @@ Both the simulator and the Massive client implement the same abstract interface.
 - Generates prices using geometric Brownian motion (GBM) with configurable drift and volatility per ticker
 - Updates at ~500ms intervals
 - Correlated moves across tickers (e.g., tech stocks move together)
-- Occasional random "events" — sudden 2-5% moves on a ticker for drama
-- Starts from realistic seed prices (e.g., AAPL ~$190, GOOGL ~$175, etc.)
+- Occasional random "events" — sudden 2-5% moves on a ticker for drama, applied after the GBM step (~0.1% chance per ticker per tick)
+- Starts from realistic seed prices (e.g., AAPL ~$190, GOOGL ~$175, etc.). Any other valid symbol gets a deterministic seed price ($50–300) derived from its name, so restarts and re-adds never make P&L jump
 - Runs as an in-process background task — no external dependencies
 
 ### Massive API (Optional)
 
 - REST API polling (not WebSocket) — simpler, works on all tiers
 - Polls for the union of all watched tickers on a configurable interval
-- Free tier (5 calls/min): poll every 15 seconds
-- Paid tiers: poll every 2-15 seconds depending on tier
+- Interval from `MASSIVE_POLL_SECONDS` (default 15s). Starter: 15s; Developer: 5-15s; Advanced: 2-5s
+- Basic (free) keys have no snapshot access: the source detects this and switches to hourly end-of-day closes (prices are real but do not move)
+- A bad key never falls back to the simulator; `source.status()` reports it so `/api/health` and the connection dot can show it
 - Parses REST response into the same format as the simulator
 
 ### Shared Price Cache
 
 - A single background task (simulator or Massive poller) writes to an in-memory price cache
-- The cache holds the latest price, previous price, and timestamp for each ticker
+- The cache holds the latest price, previous price, timestamp and reference price (previous close for Massive, session-open seed price for the simulator) for each ticker
+- Ticker symbols are normalized (trimmed, upper-cased) everywhere and validated with `validate_ticker()` at API boundaries
+- The set of priced tickers is **watchlist ∪ held positions**, kept in sync by `sync_tracked_tickers()` after every watchlist change and trade
 - SSE streams read from this cache and push updates to connected clients
 - This architecture supports future multi-user scenarios without changes to the data layer
 
@@ -175,8 +182,18 @@ Both the simulator and the Massive client implement the same abstract interface.
 
 - Endpoint: `GET /api/stream/prices`
 - Long-lived SSE connection; client uses native `EventSource` API
-- Server pushes price updates for all tickers known to the system at a regular cadence (~500ms) — in the single-user model this is equivalent to the user's watchlist
-- Each SSE event contains ticker, price, previous price, timestamp, and change direction
+- The first message is `retry: 1000`. After that, **one event per change holds a map of every tracked ticker**, at most every ~500ms and only when the cache changed (in Massive mode, once per poll):
+
+```
+data: {"AAPL": {"ticker": "AAPL", "price": 190.5, "previous_price": 190.42, "timestamp": 1796305428.0,
+       "change": 0.08, "change_percent": 0.042, "direction": "up",
+       "reference_price": 190.0, "day_change": 0.5, "day_change_percent": 0.2632}, "MSFT": {...}}
+```
+
+- `change`, `change_percent`, `direction` are tick-to-tick (drive the flash). `day_change*` are versus `reference_price` (drive the watchlist change % column)
+- A ticker missing from an event is no longer tracked; `{}` means nothing is tracked
+- **Timestamps:** SSE uses Unix seconds (float). All REST endpoints and DB columns use ISO 8601 strings
+- `: ping` comments are sent every 15s when idle so proxies keep the connection open
 - Client handles reconnection automatically (EventSource has built-in retry)
 
 ---
@@ -352,7 +369,7 @@ When `LLM_MOCK=true`, the backend returns deterministic mock responses instead o
 
 The frontend is a single-page application with a dense, terminal-inspired layout. The specific component architecture and layout system is up to the Frontend Engineer, but the UI should include these elements:
 
-- **Watchlist panel** — grid/table of watched tickers with: ticker symbol, current price (flashing green/red on change), daily change %, and a sparkline mini-chart (accumulated from SSE since page load)
+- **Watchlist panel** — grid/table of watched tickers with: ticker symbol, current price (flashing green/red on change), change % (`day_change_percent` from SSE: vs previous close with Massive, vs session open with the simulator), and a sparkline mini-chart (accumulated from SSE since page load)
 - **Main chart area** — larger chart for the currently selected ticker, with at minimum price over time. Clicking a ticker in the watchlist selects it here.
 - **Portfolio heatmap** — treemap visualization where each rectangle is a position, sized by portfolio weight, colored by P&L (green = profit, red = loss)
 - **P&L chart** — line chart showing total portfolio value over time, using data from `portfolio_snapshots`
@@ -464,14 +481,20 @@ The container is designed to deploy to AWS App Runner, Render, or any container 
 ### 13.1 Contradictions with the Built Market Data Layer
 
 1. **"Daily change %" has no data source.** §10 asks for a daily change % in the watchlist, but `PriceUpdate.change_percent` is tick-to-tick (vs. the previous ~500ms price), and neither the simulator nor the cache tracks a session open. **Decide:** (a) measure change vs. the price at backend start (or page load), and call it "session change" in the UI; or (b) add an `open_price` to the cache, set on first sighting of each ticker. Option (a) on the frontend needs no backend change.
+   **Resolved:** option (b) — every `PriceUpdate` carries `reference_price` and `day_change_percent` (Massive: previous close; simulator: session-open seed price). Folded into §6 and §10.
 2. **The SSE event shape is different from what §6 describes.** §6 says "each SSE event contains ticker, price, …". The actual stream sends **one event per tick holding a map of all tickers**: `data: {"AAPL": {...}, "GOOGL": {...}}`. It only sends when the cache version changes, and it includes `change` and `change_percent`. Update §6 to document this exact payload, since it is the frontend contract.
+   **Resolved:** §6 now documents the exact payload.
 3. **The timestamp format is inconsistent.** SSE timestamps are Unix seconds (float), but every DB column is an ISO string. State which format each API returns (ISO is recommended for REST, Unix is fine for SSE) so the frontend doesn't need to guess.
+   **Resolved:** SSE = Unix seconds; REST and DB = ISO 8601 (§6).
 
 ### 13.2 Unspecified Behavior (Needs a Decision)
 
 4. **What happens to a held position whose ticker is removed from the watchlist?** If removing the ticker also removes it from the market data source and cache, the position has no price, so the portfolio value and heatmap break. **Recommendation:** the set of priced tickers = watchlist ∪ held positions. Removing a ticker from the watchlist only stops tracking it if no position is held. Selling a position to zero stops tracking it only if it isn't on the watchlist. Put this rule in one place, e.g. a `sync_tracked_tickers()` helper.
+   **Resolved (market layer):** `sync_tracked_tickers(source, watchlist | held)` is built and tested. The watchlist and trade endpoints must call it.
 5. **Ticker validation.** The simulator accepts any string and gives an unknown ticker a random seed price of $50–300 (`random.uniform`). So `ZZZZ` or a typo becomes tradable, and its price **resets to a new random value on every restart**, which makes P&L jump. **Decide:** (a) allow any `^[A-Z]{1,5}$` ticker and accept this behavior; (b) restrict the simulator to a known universe, such as `SEED_PRICES` plus a curated list of about 50 tickers; or (c) store the last known price in the DB on restart. (b) is the simplest and the most predictable for the demo and the LLM.
+   **Resolved:** a variant of (a) — `validate_ticker()` enforces `^[A-Z][A-Z0-9]{0,5}(\.[A-Z]{1,2})?$`, and unknown symbols get a deterministic CRC32-based seed price, so restarts and re-adds no longer jump. A curated universe was rejected because Massive mode must accept any real symbol. Persisting last prices (c) is deferred.
 6. **Trade price when the cache has no price yet.** For example, a ticker was just added, or Massive mode hasn't completed its first poll. Specify that the trade is rejected with a 4xx and a clear message.
+   **Resolved (contract):** `cache.get_price()` returns `None`; the trade endpoint must answer 409 with a clear message.
 7. **Trade validation rules aren't fully listed.** Spell them out: quantity > 0; is there a minimum or step for fractional shares (e.g., 0.0001)?; side ∈ {buy, sell}; ticker normalized to uppercase. When a sell brings quantity to ~0, delete the position row (use a float epsilon). Also, is `avg_cost` left unchanged on a sell? (It should be, under standard average-cost accounting.)
 8. **Atomicity of LLM multi-trade responses.** If the LLM returns 3 trades and #2 fails, do #1 and #3 still run? **Recommendation:** run them in order, independently, and report per-trade success or failure in `actions`. That's simpler than all-or-nothing and matches "the error is included in the chat response".
 9. **The LLM error feedback loop is vague.** "The error is included in the chat response so the LLM can inform the user" implies a second LLM call after execution. **Simplify:** skip the second call. Return the LLM's `message` plus a structured `actions` result list (with per-item errors), and let the frontend show failures inline. The LLM then sees those results in the conversation history on the next turn.
@@ -486,9 +509,11 @@ The container is designed to deploy to AWS App Runner, Render, or any container 
 15. **The `users_profile` table** has no `user_id` column (its `id` acts as the user ID), which goes against the claim that "all tables include a `user_id` column". Fix the wording.
 16. **Env loading inside Docker.** `--env-file` already injects the variables, so the backend shouldn't also need to read `.env` from the project root (there is no project root in the container). Specify: env vars are the source of truth, with `python-dotenv` only as a fallback for local dev.
 17. **Massive poll interval** should be configurable through an env var (e.g., `MASSIVE_POLL_SECONDS`, default 15). §5 doesn't list it.
+   **Resolved:** `MASSIVE_POLL_SECONDS` (default 15, minimum 1), listed in §5.
 18. **A missing `OPENROUTER_API_KEY`** while `LLM_MOCK=false` should not crash startup. The chat endpoint should return a clear error, so the rest of the app still works without a key.
 19. **Static serving and SPA routing.** With `output: 'export'` and a single page, mount `StaticFiles(html=True)` at `/` **after** the API routers so it can't shadow `/api/*`.
 20. **Code issue (not plan):** `stream.py` creates `router` at module level, and `create_stream_router()` adds routes to that shared object. Calling the factory twice (e.g., in tests) registers duplicate routes. Move `APIRouter(...)` inside the factory.
+   **Resolved:** the router is created inside the factory.
 
 ### 13.4 Opportunities to Simplify
 

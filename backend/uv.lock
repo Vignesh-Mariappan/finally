@@ -171,7 +171,6 @@ dependencies = [
     { name = "fastapi" },
     { name = "massive" },
     { name = "numpy" },
-    { name = "rich" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -180,18 +179,19 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
+    { name = "rich" },
     { name = "ruff" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "massive", specifier = ">=1.0.0" },
+    { name = "massive", specifier = ">=2.8.0" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0.0" },
-    { name = "rich", specifier = ">=13.0.0" },
+    { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.7.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
 ]
@@ -267,16 +267,16 @@ wheels = [
 
 [[package]]
 name = "massive"
-version = "2.2.0"
+version = "2.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
     { name = "urllib3" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/fe/eec0d88e20269d837a0e319963d944f2c62cb275a8cd664863e2174d6b4f/massive-2.2.0.tar.gz", hash = "sha256:5a5c7b73fc1bbd3754c985ff20bc3c1db3fd9b2c64ddd5145a837a2e2f4bd5fc", size = 46463, upload-time = "2026-02-05T19:02:48.698Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/65/290294717cc7f121fff77afacdf1fad2643070bfb5d6adb4985e24616e14/massive-2.13.0.tar.gz", hash = "sha256:4ec5c3dd6e59d5f700f3291fd005cca2adc69032bfc39b2c2704fda7b0d5e674", size = 57617, upload-time = "2026-12-04T19:55:46.534Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fa/45/700942c1114c654d185f3e467b536f958c92ca3eb186bf0cb8a0c9db393a/massive-2.2.0-py3-none-any.whl", hash = "sha256:009e63b709b063bd9633a033608fb3aca6368510df909d8728a23e60bdb21c89", size = 64035, upload-time = "2026-02-05T19:02:49.807Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/9c/70098849dc070c397e77e9df6a287d9bc89840fdc6c3105397391aa461e9/massive-2.13.0-py3-none-any.whl", hash = "sha256:c48783b2a80d7d5e2ed138a9554d031ce710476e4f87ae56eb2aa74b78c08717", size = 75976, upload-time = "2026-12-04T19:55:47.451Z" },
 ]
 
 [[package]]

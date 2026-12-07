@@ -75,3 +75,26 @@ class TestPriceUpdate:
 
         with pytest.raises(AttributeError):
             update.price = 200.00  # Should raise error
+
+
+class TestDayChange:
+    def test_day_change_vs_reference(self):
+        u = PriceUpdate("AAPL", price=199.5, previous_price=199.0, timestamp=0.0, reference_price=190.0)
+        assert u.day_change == 9.5
+        assert u.day_change_percent == 5.0
+        d = u.to_dict()
+        assert d["reference_price"] == 190.0
+        assert d["day_change"] == 9.5
+        assert d["day_change_percent"] == 5.0
+
+    def test_no_reference_gives_none(self):
+        u = PriceUpdate("AAPL", price=199.5, previous_price=199.0, timestamp=0.0)
+        assert u.day_change is None
+        assert u.day_change_percent is None
+        assert u.to_dict()["day_change_percent"] is None
+
+    def test_to_dict_is_json_serializable(self):
+        import json
+
+        u = PriceUpdate("AAPL", price=1.0, previous_price=1.0, timestamp=0.0, reference_price=1.0)
+        assert json.loads(json.dumps(u.to_dict()))["ticker"] == "AAPL"
