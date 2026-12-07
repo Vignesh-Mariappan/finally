@@ -178,7 +178,9 @@ Any other ticker uses `sigma` 0.25, `mu` 0.05, and a random price from $50 to $3
 
 ## 5. Proposed improvements
 
-Not built. In order of value:
+> **Status 2026-12-07:** 5.1, 5.2 and 5.4 are built (`normalize_ticker`, `seed_price()` via CRC32, and the `rng=` parameter). 5.3 is **not** adopted: `event_probability` stays at 0.001 for the demo, and it can be changed per instance. The section 6 test plan is in `tests/market/test_simulator_math.py`.
+
+In order of value:
 
 ### 5.1 Normalize tickers (a bug)
 

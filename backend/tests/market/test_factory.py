@@ -77,3 +77,26 @@ class TestFactory:
 
         assert isinstance(source, MassiveDataSource)
         assert source._cache is cache
+
+
+class TestPollInterval:
+    """M9: MASSIVE_POLL_SECONDS configures the Massive poll interval."""
+
+    def _make(self, env):
+        with patch.dict(os.environ, {"MASSIVE_API_KEY": "k", **env}, clear=True):
+            return create_market_data_source(PriceCache())
+
+    def test_default_is_15s(self):
+        assert self._make({})._interval == 15.0
+
+    def test_custom_value(self):
+        assert self._make({"MASSIVE_POLL_SECONDS": "5"})._interval == 5.0
+        assert self._make({"MASSIVE_POLL_SECONDS": " 2.5 "})._interval == 2.5
+
+    def test_invalid_values_fall_back(self):
+        for bad in ["abc", "0", "-3", "0.5", "nan", "inf", ""]:
+            assert self._make({"MASSIVE_POLL_SECONDS": bad})._interval == 15.0, bad
+
+    def test_ignored_by_simulator(self):
+        with patch.dict(os.environ, {"MASSIVE_POLL_SECONDS": "5"}, clear=True):
+            assert isinstance(create_market_data_source(PriceCache()), SimulatorDataSource)

@@ -389,6 +389,8 @@ data: {"AAPL": {"ticker": "AAPL", "price": 190.5, "previous_price": 190.42, "tim
 
 ## 8. Required changes to the built code
 
+> **Status 2026-12-07: all ten items below are fixed** in `backend/app/market/` (branch `claude/market-data-review-fixes`), along with the Proposed items in sections 2, 4, 5 and 7: `reference_price`/day change, `normalize_ticker`, `MASSIVE_POLL_SECONDS`, `sync_tracked_tickers`. The section 6 reference implementation was adopted, with health reporting (`status()`), price validation and a no-writes-after-stop guard added. The section 9 test plan is implemented in `tests/market/test_massive.py` and `test_contract.py`. Remaining: one manual check with a real key.
+
 `MARKET_DATA_SUMMARY.md` calls this component complete, and all 73 tests pass. However, **Massive mode cannot produce a single price today**. Items 1 to 3 were confirmed by running the code against the real client models. The tests miss them because they use `MagicMock` snapshots that have whatever attribute is asked for, and they patch out the method that builds the URL.
 
 | # | Severity | Where | Problem | Fix |

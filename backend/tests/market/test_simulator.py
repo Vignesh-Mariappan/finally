@@ -52,8 +52,8 @@ class TestGBMSimulator:
         sim = GBMSimulator(tickers=["AAPL"])
         sim.remove_ticker("NOPE")  # Should not raise
 
-    def test_unknown_ticker_gets_random_seed_price(self):
-        """Test that unknown tickers get random seed prices."""
+    def test_unknown_ticker_gets_seed_price_in_range(self):
+        """Unknown tickers get a seed price between $50 and $300."""
         sim = GBMSimulator(tickers=["ZZZZ"])
         price = sim.get_price("ZZZZ")
         assert price is not None
@@ -120,12 +120,8 @@ class TestGBMSimulator:
         """Test that default dt is a reasonable small value."""
         assert 0 < GBMSimulator.DEFAULT_DT < 0.0001
 
-    def test_prices_rounded_to_two_decimals(self):
-        """Test that prices are rounded to 2 decimal places."""
+    def test_step_returns_full_precision(self):
+        """Rounding happens once, in PriceCache; the simulator keeps full precision (L1)."""
         sim = GBMSimulator(tickers=["AAPL"])
         result = sim.step()
-        price_str = str(result["AAPL"])
-        # Check that we have at most 2 decimal places
-        if '.' in price_str:
-            decimal_part = price_str.split('.')[1]
-            assert len(decimal_part) <= 2
+        assert result["AAPL"] == sim.get_price("AAPL")

@@ -128,11 +128,133 @@ class TestSimulatorDataSource:
         """Test creating source with custom event probability."""
         cache = PriceCache()
         # Very high event probability for testing
-        source = SimulatorDataSource(
-            price_cache=cache, update_interval=0.1, event_probability=1.0
-        )
+        source = SimulatorDataSource(price_cache=cache, update_interval=0.1, event_probability=1.0)
         await source.start(["AAPL"])
 
         # Just verify it starts and stops cleanly
         await asyncio.sleep(0.2)
+        await source.stop()
+
+
+@pytest.mark.asyncio
+class TestSimulatorDataSourceReviewFixes:
+    """Regression tests for review items H3 and M7."""
+
+    async def test_start_normalizes_and_skips_malformed(self):
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=10)
+        await source.start(["aapl", "AAPL", "bad ticker!"])
+        assert source.get_tickers() == ["AAPL"]
+        assert set(cache.get_all()) == {"AAPL"}
+        await source.stop()
+
+    async def test_add_lowercase_is_same_ticker(self):
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=10)
+        await source.start(["AAPL"])
+        await source.add_ticker("aapl")
+        assert source.get_tickers() == ["AAPL"]
+        assert len(cache) == 1
+        await source.stop()
+
+    async def test_add_malformed_raises(self):
+        source = SimulatorDataSource(price_cache=PriceCache(), update_interval=10)
+        await source.start([])
+        with pytest.raises(ValueError):
+            await source.add_ticker("NOT VALID")
+        assert source.get_tickers() == []
+        await source.stop()
+
+    async def test_add_before_start_is_remembered(self):
+        """M7: add_ticker before start() used to be silently dropped."""
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=10)
+        await source.add_ticker("TSLA")
+        assert "TSLA" in source.get_tickers()
+        assert len(cache) == 0  # nothing written before start
+        await source.start(["AAPL"])
+        assert set(cache.get_all()) == {"TSLA", "AAPL"}
+        await source.stop()
+
+    async def test_start_twice_raises(self):
+        """M7: a second start() used to leak the first task."""
+        source = SimulatorDataSource(price_cache=PriceCache(), update_interval=10)
+        await source.start(["AAPL"])
+        first = source._task
+        with pytest.raises(RuntimeError):
+            await source.start(["GOOGL"])
+        assert source._task is first
+        await source.stop()
+
+    async def test_restart_after_stop(self):
+        source = SimulatorDataSource(price_cache=PriceCache(), update_interval=10)
+        await source.start(["AAPL"])
+        await source.stop()
+        await source.start(["AAPL"])
+        assert source.status()["running"]
+        await source.stop()
+
+    async def test_no_writes_after_stop(self):
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=0.01)
+        await source.start(["AAPL"])
+        await source.stop()
+        v = cache.version
+        await source.add_ticker("TSLA")
+        await asyncio.sleep(0.05)
+        assert cache.version == v
+        assert "TSLA" not in cache
+
+    async def test_cache_prices_rounded_once(self):
+        """L1: simulator is full precision; the cache rounds to cents."""
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=0.01)
+        await source.start(["AAPL"])
+        await asyncio.sleep(0.05)
+        await source.stop()
+        price = cache.get_price("AAPL")
+        assert price == round(price, 2)
+
+    async def test_session_open_reference(self):
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=0.01, event_probability=0.0)
+        await source.start(["AAPL"])
+        await asyncio.sleep(0.05)
+        await source.stop()
+        update = cache.get("AAPL")
+        assert update.reference_price == 190.0
+        assert update.day_change == round(update.price - 190.0, 4)
+
+    async def test_status(self):
+        source = SimulatorDataSource(price_cache=PriceCache(), update_interval=0.01)
+        assert source.status()["running"] is False
+        await source.start(["AAPL"])
+        await asyncio.sleep(0.03)
+        status = source.status()
+        assert status["source"] == "simulator"
+        assert status["running"] and status["healthy"]
+        assert status["tickers"] == 1
+        assert status["last_update_at"] is not None
+        await source.stop()
+        assert source.status()["healthy"] is False
+
+    async def test_loop_survives_step_exception(self, monkeypatch):
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=0.01)
+        await source.start(["AAPL"])
+        calls = {"n": 0}
+        real_step = source._sim.step
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("boom")
+            return real_step()
+
+        monkeypatch.setattr(source._sim, "step", flaky)
+        v = cache.version
+        await asyncio.sleep(0.08)
+        assert calls["n"] > 1
+        assert cache.version > v
+        assert not source._task.done()
         await source.stop()

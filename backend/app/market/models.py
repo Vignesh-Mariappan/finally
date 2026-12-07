@@ -8,33 +8,58 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True, slots=True)
 class PriceUpdate:
-    """Immutable snapshot of a single ticker's price at a point in time."""
+    """Immutable snapshot of a single ticker's price at a point in time.
+
+    Two kinds of change are exposed:
+
+    - ``change`` / ``change_percent`` / ``direction`` are **tick-to-tick**
+      (versus ``previous_price``). Use them for the green/red flash.
+    - ``day_change`` / ``day_change_percent`` are versus ``reference_price``.
+      Use them for the watchlist "change %" column. The reference is the
+      previous close in Massive mode, and the session-open (seed) price in
+      simulator mode. ``None`` when no reference is known.
+    """
 
     ticker: str
     price: float
     previous_price: float
-    timestamp: float = field(default_factory=time.time)  # Unix seconds
+    timestamp: float = field(default_factory=time.time)  # Unix seconds, UTC
+    reference_price: float | None = None
 
     @property
     def change(self) -> float:
-        """Absolute price change from previous update."""
+        """Absolute price change from the previous update."""
         return round(self.price - self.previous_price, 4)
 
     @property
     def change_percent(self) -> float:
-        """Percentage change from previous update."""
+        """Percentage change from the previous update."""
         if self.previous_price == 0:
             return 0.0
         return round((self.price - self.previous_price) / self.previous_price * 100, 4)
 
     @property
     def direction(self) -> str:
-        """'up', 'down', or 'flat'."""
+        """'up', 'down', or 'flat' versus the previous update."""
         if self.price > self.previous_price:
             return "up"
         elif self.price < self.previous_price:
             return "down"
         return "flat"
+
+    @property
+    def day_change(self) -> float | None:
+        """Absolute change versus the reference (open / previous close) price."""
+        if not self.reference_price:
+            return None
+        return round(self.price - self.reference_price, 4)
+
+    @property
+    def day_change_percent(self) -> float | None:
+        """Percentage change versus the reference (open / previous close) price."""
+        if not self.reference_price:
+            return None
+        return round((self.price - self.reference_price) / self.reference_price * 100, 4)
 
     def to_dict(self) -> dict:
         """Serialize for JSON / SSE transmission."""
@@ -46,4 +71,7 @@ class PriceUpdate:
             "change": self.change,
             "change_percent": self.change_percent,
             "direction": self.direction,
+            "reference_price": self.reference_price,
+            "day_change": self.day_change,
+            "day_change_percent": self.day_change_percent,
         }

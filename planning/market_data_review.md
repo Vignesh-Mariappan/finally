@@ -97,3 +97,43 @@ This is §13.3 item 17 and is still open. `MASSIVE_POLL_SECONDS` should be read 
 2. Verify the Massive timestamp units (M1), then fix M2, M3 and M4.
 3. Decide on H4 (ticker universe) together with the §13.2 items.
 4. Clean up the nits and refresh the docs.
+
+---
+
+## Resolution (2026-12-07)
+
+All findings are addressed on branch `claude/market-data-review-fixes`. Result: **193 tests pass** (was 73), coverage **99%** (was 91%; `stream.py` 33% → 100%), `ruff` clean, no warnings under `-W error`. The suite passed 9 runs in a row. A live uvicorn smoke test streamed prices, reported health, and synced tickers.
+
+| # | Fix | Test(s) |
+|---|---|---|
+| H1 | `APIRouter` built inside `create_stream_router()` | `test_stream.py::TestRouterFactory` |
+| H2 | SSE layer fully tested: preamble, payload, change detection, removals, heartbeat, disconnect, cancellation, real ASGI run | `test_stream.py` |
+| H3 | New `tickers.py` (`normalize_ticker`, `validate_ticker`). Used by the cache (normalized keys), both sources, and `sync_tracked_tickers` | `test_tickers.py`, `test_contract.py`, `TestNormalization` |
+| H4 | Decided: format validation plus a deterministic CRC32 seed price for unknown symbols (stable across restarts and re-adds). DB persistence is deferred | `TestDeterministicSeeds` |
+| M1 | Confirmed nanoseconds (`last_trade.sip_timestamp`, there is no `.timestamp`). Adopted the `MARKET_INTERFACE.md` §6 implementation: `"stocks"` string (the enum built a wrong URL), price fallback chain, end-of-day mode for Basic keys, `retries=0`, `massive>=2.8.0` (locked 2.13.0) | `test_massive.py` uses the **real** client and models over fake HTTP; mutation-checked against the enum, ms and retries bugs |
+| M2 | Tracked set re-read after the request; also no writes if `stop()` ran during the request | `test_removal_during_poll_…`, `test_no_writes_after_stop_during_poll` |
+| M3 | Snapshot tickers normalized; zero, negative, NaN and missing prices skipped; `last_trade is None` handled without a warning | `TestExtractPrice` |
+| M4 | `timestamp is None` check | `test_zero_timestamp_is_kept` |
+| M5 | Cache rejects non-positive, NaN and inf prices (`ValueError`). Sub-dollar prices keep 4 dp, so they never round to 0. Rounding semantics documented | `test_rejects_invalid_prices`, `test_sub_dollar_…` |
+| M6 | `version` read under the lock; `get_all_versioned()` used by SSE | `test_get_all_versioned_is_consistent` |
+| M7 | `start()` twice raises `RuntimeError` for both sources. The simulator remembers adds made before `start()` and writes nothing after `stop()` | `TestSimulatorDataSourceReviewFixes`, `test_contract.py` |
+| M8 | Cholesky failure → eigenvalue-clipped repair → independent draws; never raises | `TestCholeskyRobustness` |
+| M9 | `MASSIVE_POLL_SECONDS` (default 15, min 1, bad values fall back) | `TestPollInterval` |
+| M10 | `MarketDataSource.status()`: `running`, `healthy`, `last_update_at`, plus Massive's `mode`, `last_error` and `consecutive_failures`. Repeated errors drop to debug level after 3 | `test_unhealthy_when_first_poll_fails`, `test_status` |
+| L1 | The simulator keeps full precision; rounding happens once, in the cache | `test_step_returns_full_precision`, `test_cache_prices_rounded_once` |
+| L2 | Sector lookup precomputed once | (covered by the correlation tests) |
+| L3 | Event ordering documented in the simulator docstring and PLAN §6 | — |
+| L4 | `Connection` header removed; `: ping` heartbeat every 15 s | `test_heartbeat_when_idle`, ASGI header test |
+| L5 | PLAN §6 now documents the exact all-tickers payload. `remove()` bumps the version, so removals are streamed | `test_removal_is_streamed` |
+| L6 | `reference_price`, `day_change` and `day_change_percent` on every update | `TestDayChange`, `test_session_open_reference` |
+| L7 | No change (kept for API symmetry, as the review suggested) | — |
+| L8 | `rich` moved to the `dev` extra | — |
+| L9 | Summary, README and CLAUDE.md refreshed. `market_data_design.md` archived as `archive/MARKET_DATA_DESIGN_V2.md`, and `archive/README.md` marks every archived doc as superseded | — |
+| L10 | `tests/conftest.py` deleted | `-W error` run is clean |
+
+**Gaps against PLAN.md:** 1 → `sync_tracked_tickers()` (the API layer must call it). 2 → contract documented (`None` ⇒ 409). 3 → `reference_price`. 4 → PLAN §6. 5 → M9.
+
+**Still open (outside this layer, or needs a human):**
+- Run Massive mode once against the live API with a real key. No automated test can prove what the live API returns.
+- The watchlist, trade and LLM code (not built yet) must call `validate_ticker()` and `sync_tracked_tickers()`, and reject trades when `get_price()` is `None`.
+- Persisting last prices across restarts (PLAN §13.2 item 5, option c) is deferred to the DB work.
