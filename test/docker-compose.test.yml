@@ -1,0 +1,50 @@
+# FinAlly E2E stack: the production image (LLM_MOCK=true, throwaway DB) + a Playwright runner.
+#
+#   docker compose -f test/docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from playwright
+#   docker compose -f test/docker-compose.test.yml down -v
+#
+# or simply: ./test/run-e2e.sh docker
+name: finally-e2e
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: finally:test
+    environment:
+      LLM_MOCK: "true"
+      SNAPSHOT_INTERVAL_SECONDS: "2"
+      # Force the simulator even if the host shell exports a key.
+      MASSIVE_API_KEY: ""
+    # No named volume: the image declares VOLUME /app/db, so compose creates an anonymous
+    # volume that `down -v` removes. Every run starts from a freshly seeded database.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+    ports:
+      - "${E2E_APP_PORT:-8001}:8000"   # optional: inspect the app under test from the host
+    networks:
+      default:
+        # Chromium force-upgrades http://app/ to HTTPS (".app" is an HSTS-preloaded TLD),
+        # so the browser reaches the service through this alias instead.
+        aliases: [finally-app]
+
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble   # keep in sync with @playwright/test in package.json
+    depends_on:
+      app:
+        condition: service_healthy
+    working_dir: /e2e
+    environment:
+      BASE_URL: http://finally-app:8000
+      CI: "1"
+      npm_config_update_notifier: "false"
+    volumes:
+      - ./:/e2e
+      - /e2e/node_modules          # container-local node_modules, never the host's
+    ipc: host
+    command: ["bash", "-lc", "npm ci --no-audit --no-fund && npx playwright test ${PW_ARGS:-}"]

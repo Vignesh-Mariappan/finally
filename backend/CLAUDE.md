@@ -7,6 +7,25 @@ cd backend
 uv sync --extra dev   # Install all dependencies including test/lint tools
 ```
 
+## Application layout
+
+```bash
+uv run uvicorn app.main:app --port 8000   # dev server (simulator, repo-root .env as fallback)
+```
+
+- **`app/main.py`** — `create_app(settings=None, market_source_factory=None)` and module-level `app`. Lifespan: `init_db` → `source.start(watchlist ∪ held)` → wait ≤2s for held tickers' prices → startup snapshot → snapshot loop (`SNAPSHOT_INTERVAL_SECONDS`) → on shutdown cancel loop, `source.stop()`. Router order: health, portfolio, watchlist, chat, SSE stream, then `StaticFiles` at `/` (only if `FINALLY_STATIC_DIR` exists). A `ServiceError` handler maps to `{"detail": ...}` with its status code.
+- **`app/config.py`** — `get_settings()` re-reads env on every call (tests can `monkeypatch.setenv`); loads repo-root `.env` once with `override=False`. Fields: `db_path`, `static_dir`, `openrouter_api_key`, `llm_mock`, `snapshot_interval_seconds`, `llm_configured`.
+- **`app/context.py`** — `AppContext(db_path, price_cache, market_source, user_id="default")` on `app.state.ctx`; routers use `Depends(get_ctx)`.
+- **`app/services/portfolio.py`** — the only path for trades and watchlist changes (REST and LLM both use it): `execute_trade`, `add_ticker`, `remove_ticker` (async), `get_portfolio`, `get_watchlist`, `get_portfolio_history`, `record_portfolio_snapshot`, `tracked_tickers`, `sync_tracking`. Raises `ServiceError(status_code, detail)`. Trades and watchlist changes always re-sync the tracked set; trades also record a snapshot. A trade on an untracked ticker (neither watchlist nor held) first starts tracking it: the simulator prices it instantly; with Massive the first call is a 409 and the ticker stays tracked so a retry succeeds. If the trade is rejected, it is dropped again.
+- **`app/api/`** — thin routers (`create_*_router()`); no business logic.
+- **`app/db/`** — sync sqlite3 repository (see `planning/TEAM_CONTRACT.md` §3). **`app/llm/`** — chat router + `handle_chat`.
+
+Rules and response shapes are binding in `planning/TEAM_CONTRACT.md` (§4 trading rules, §5 REST API).
+
+### Testing the app
+
+`tests/conftest.py` provides `settings` (tmp DB, no static dir), `app` (built with `FakeMarketSource`, which never invents prices), `ctx`, `source`, `client` (lifespan started, the 10 default tickers priced via `DEFAULT_PRICES`), `set_price`, and `service_ctx` (a started context without an app, for calling services directly). Set prices with `ctx.price_cache.update(ticker, price)`.
+
 ## Market Data API
 
 The market data subsystem lives in `app/market/`. Use these imports:
