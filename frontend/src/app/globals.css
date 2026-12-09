@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+/*
+ * FinAlly terminal palette.
+ * ink   — page background        panel — surfaces        raised — inputs / hover
+ * line  — muted gray rules        fg / dim / faint — text tiers
+ * up / down — price direction     accent (yellow) — selection & brand
+ * blue  — data lines & info       purple — submit actions
+ */
+@theme {
+  --color-ink: #0d1117;
+  --color-panel: #111720;
+  --color-raised: #18202b;
+  --color-line: #232d3a;
+  --color-line-strong: #2f3b4b;
+  --color-fg: #d8dee6;
+  --color-dim: #8592a3;
+  --color-faint: #56616f;
+  --color-up: #2fbf8a;
+  --color-down: #f0605d;
+  --color-accent: #ecad0a;
+  --color-blue: #209dd7;
+  --color-purple: #753991;
+  --color-purple-hover: #8a47ab;
+
+  --font-sans: "IBM Plex Sans Condensed", ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-ink);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 35%, transparent);
+}
+
+/* Thin, quiet scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+/*
+ * Price flash: the class snaps a tint on; removing it lets the tint fade out.
+ */
+.price-cell {
+  transition: background-color 600ms ease-out, color 600ms ease-out;
+  border-radius: 2px;
+}
+.flash-up {
+  background-color: color-mix(in oklab, var(--color-up) 22%, transparent);
+  color: #e9fff6;
+  transition: none;
+}
+.flash-down {
+  background-color: color-mix(in oklab, var(--color-down) 22%, transparent);
+  color: #fff0ef;
+  transition: none;
+}
+
+/* Live dot pulse, only for the connected state */
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-up) 60%, transparent); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.live-pulse {
+  animation: live-pulse 2s ease-out infinite;
+}
+
+/* Assistant "thinking" bars */
+@keyframes thinking {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.5; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+.thinking-bar {
+  animation: thinking 900ms ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .price-cell,
+  .flash-up,
+  .flash-down {
+    transition: none;
+  }
+  .live-pulse,
+  .thinking-bar {
+    animation: none;
+  }
+}

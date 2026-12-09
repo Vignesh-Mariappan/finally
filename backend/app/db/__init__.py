@@ -1,0 +1,61 @@
+"""FinAlly database layer: stdlib sqlite3, synchronous, one short-lived connection per call."""
+
+from .connection import (
+    DEFAULT_CASH,
+    DEFAULT_USER_ID,
+    DEFAULT_WATCHLIST,
+    connect,
+    init_db,
+    transaction,
+    utc_now,
+)
+from .errors import (
+    AlreadyExistsError,
+    DBError,
+    InsufficientCashError,
+    InsufficientSharesError,
+    NotFoundError,
+    TradeRejectedError,
+)
+from .repository import (
+    add_chat_message,
+    add_watchlist,
+    apply_trade,
+    get_cash,
+    get_position,
+    list_chat_messages,
+    list_positions,
+    list_snapshots,
+    list_trades,
+    list_watchlist,
+    record_snapshot,
+    remove_watchlist,
+)
+
+__all__ = [
+    "DEFAULT_CASH",
+    "DEFAULT_USER_ID",
+    "DEFAULT_WATCHLIST",
+    "AlreadyExistsError",
+    "DBError",
+    "InsufficientCashError",
+    "InsufficientSharesError",
+    "NotFoundError",
+    "TradeRejectedError",
+    "add_chat_message",
+    "add_watchlist",
+    "apply_trade",
+    "connect",
+    "get_cash",
+    "get_position",
+    "init_db",
+    "list_chat_messages",
+    "list_positions",
+    "list_snapshots",
+    "list_trades",
+    "list_watchlist",
+    "record_snapshot",
+    "remove_watchlist",
+    "transaction",
+    "utc_now",
+]

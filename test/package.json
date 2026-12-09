@@ -1,0 +1,19 @@
+{
+  "name": "finally-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "description": "End-to-end and API contract tests for FinAlly (Playwright)",
+  "scripts": {
+    "test": "playwright test",
+    "test:api": "playwright test tests/api",
+    "test:e2e": "playwright test tests/00-fresh-start.spec.ts tests/e2e",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

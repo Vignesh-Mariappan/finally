@@ -1,0 +1,45 @@
+# Keep the build context small and free of secrets / local state.
+
+# VCS and tooling
+.git
+.github
+.claude
+.vscode
+.idea
+**/.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.coverage
+**/htmlcov
+backend/tests
+
+# Node / Next.js
+**/node_modules
+frontend/.next
+frontend/out
+**/npm-debug.log*
+
+# Runtime data
+db/*.db
+db/*.db-*
+
+# Tests and reports
+test
+test-results
+playwright-report
+
+# Docs not needed in the image
+planning
+scripts/*
+!scripts/docker-entrypoint.sh

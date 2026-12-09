@@ -205,3 +205,14 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# FinAlly runtime data and build/test artifacts
+db/*.db
+db/*.db-*
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+test/node_modules/
+test-results/
+playwright-report/
+.playwright-mcp/
